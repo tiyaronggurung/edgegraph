@@ -1,0 +1,3 @@
+ALTER POLICY "Admins read astra settings" ON public.astra_settings USING ((select public.is_ops_admin((select auth.uid()))));
+ALTER POLICY "Admins update astra settings" ON public.astra_settings USING ((select public.is_ops_admin((select auth.uid())))) WITH CHECK ((select public.is_ops_admin((select auth.uid()))));
+ALTER POLICY "Admins read astra predictions" ON public.astra_predictions USING ((select public.is_ops_admin((select auth.uid()))));

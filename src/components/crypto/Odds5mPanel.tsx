@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { AstraBtcPanel } from "./AstraBtcPanel";
+import { AstraAccuracyPanel } from "./AstraAccuracyPanel";
 
 const db = supabase as any;
 type Saved5m = { window_start: string; strike: number | null; close_spot: number | null; result: string | null; points: [number, number][]; poly_points: [number, number][] };
@@ -256,6 +257,7 @@ export function Odds5mPanel({ spot, ctx, isAdmin = false, spotObservedAt = null 
       volumeIn: ctx?.win5VolIn ?? null, volumeOut: ctx?.win5VolOut ?? null,
       flowImbalance: ctx?.flowImbalance ?? null, rsi: ctx?.m1?.rsi ?? null,
     } : null} />}
+    {!past && <AstraAccuracyPanel windowSec={300} />}
     </>
   );
 }

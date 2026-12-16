@@ -32,7 +32,7 @@ const slugFor = (startMs: number) => {
 
 type PolyEvent = { strike: number | null; book: Book; result: Side | null; marketSlug: string | null };
 
-async function fetchPolyUs(startMs: number): Promise<PolyEvent | null> {
+export async function fetchPolyUs(startMs: number): Promise<PolyEvent | null> {
   const ev = await j(`https://gateway.polymarket.us/v1/events/slug/${slugFor(startMs)}`);
   const m = ev?.event?.markets?.[0];
   if (!m) return null;

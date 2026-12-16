@@ -20,6 +20,7 @@ import { Odds5mPanel } from "@/components/crypto/Odds5mPanel";
 import { Poly5mBotPanel } from "@/components/crypto/Poly5mBotPanel";
 import { Poly5mLivePanel } from "@/components/crypto/Poly5mLivePanel";
 import { AstraBtcPanel } from "@/components/crypto/AstraBtcPanel";
+import { AstraAccuracyPanel } from "@/components/crypto/AstraAccuracyPanel";
 import type { StrikeOddsContext } from "@/hooks/useStrikeOdds";
 
 // 15m chart stays mounted when hidden: it keeps saving odds points Option B reads.
@@ -364,6 +365,7 @@ function PaperDesk() {
             volumeIn: winLeg?.buy ?? null, volumeOut: winLeg?.sell ?? null,
             flowImbalance: compFlow?.imbalance ?? imbM3, rsi: hist?.live?.m1?.rsi ?? null,
           } : null} />
+          <AstraAccuracyPanel windowSec={900} />
         </>}
         spot={liveSpot.targetSpot ?? spot ?? null}
         spotObservedAt={liveSpot.lastTickMs}

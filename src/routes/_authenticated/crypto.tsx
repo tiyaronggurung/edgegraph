@@ -23,6 +23,7 @@ import { OurOddsLiveHunterPanel } from "@/components/crypto/OurOddsLiveHunterPan
 import { VolumeFlowPanel } from "@/components/crypto/VolumeFlowPanel";
 import { BtcPriceVolumeCard } from "@/components/crypto/BtcPriceVolumeCard";
 import { AstraMarketPanel } from "@/components/crypto/AstraBtcPanel";
+import { AstraAccuracyPanel } from "@/components/crypto/AstraAccuracyPanel";
 import { BtcAgreementPanel } from "@/components/crypto/BtcAgreementPanel";
 import { VerdictBetPanel } from "@/components/crypto/VerdictBetPanel";
 import { AgreementBetPanel } from "@/components/crypto/AgreementBetPanel";
@@ -4109,6 +4110,8 @@ function CryptoPage() {
       )}
 
       <ModelAccuracyPanel />
+
+      <AstraAccuracyPanel />
 
 
 

@@ -102,6 +102,95 @@ export type Database = {
         }
         Relationships: []
       }
+      astra_predictions: {
+        Row: {
+          bias: string | null
+          captured_at: string
+          close_spot: number | null
+          created_at: string
+          error: string | null
+          id: string
+          inputs: Json | null
+          market_up: number | null
+          model: string | null
+          our_up: number | null
+          reason: string | null
+          result: string | null
+          risk: string | null
+          seconds_left: number | null
+          settled_at: string | null
+          spot: number | null
+          strike: number | null
+          was_correct: boolean | null
+          window_sec: number
+          window_start: string
+        }
+        ComputedFields: never
+        Insert: {
+          bias?: string | null
+          captured_at?: string
+          close_spot?: number | null
+          created_at?: string
+          error?: string | null
+          id?: string
+          inputs?: Json | null
+          market_up?: number | null
+          model?: string | null
+          our_up?: number | null
+          reason?: string | null
+          result?: string | null
+          risk?: string | null
+          seconds_left?: number | null
+          settled_at?: string | null
+          spot?: number | null
+          strike?: number | null
+          was_correct?: boolean | null
+          window_sec: number
+          window_start: string
+        }
+        Update: {
+          bias?: string | null
+          captured_at?: string
+          close_spot?: number | null
+          created_at?: string
+          error?: string | null
+          id?: string
+          inputs?: Json | null
+          market_up?: number | null
+          model?: string | null
+          our_up?: number | null
+          reason?: string | null
+          result?: string | null
+          risk?: string | null
+          seconds_left?: number | null
+          settled_at?: string | null
+          spot?: number | null
+          strike?: number | null
+          was_correct?: boolean | null
+          window_sec?: number
+          window_start?: string
+        }
+        Relationships: []
+      }
+      astra_settings: {
+        Row: {
+          auto_enabled: boolean
+          id: number
+          updated_at: string
+        }
+        ComputedFields: never
+        Insert: {
+          auto_enabled?: boolean
+          id?: number
+          updated_at?: string
+        }
+        Update: {
+          auto_enabled?: boolean
+          id?: number
+          updated_at?: string
+        }
+        Relationships: []
+      }
       auto_model_bet_errors: {
         Row: {
           created_at: string
@@ -7351,6 +7440,21 @@ export type Database = {
       }
     }
     Views: {
+      astra_accuracy: {
+        Row: {
+          correct: number | null
+          correct_24h: number | null
+          correct_7d: number | null
+          settled: number | null
+          settled_24h: number | null
+          settled_7d: number | null
+          total: number | null
+          waits: number | null
+          window_sec: number | null
+        }
+        ComputedFields: never
+        Relationships: []
+      }
       btc_ta_reblend_shadow: {
         Row: {
           close_time: string | null

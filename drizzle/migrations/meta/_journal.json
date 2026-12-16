@@ -71,6 +71,20 @@
       "when": 1793028290941,
       "tag": "0009_p5_live_stake",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1797438171800,
+      "tag": "0010_astra_predictions",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1797438277637,
+      "tag": "0011_astra_policies_perf",
+      "breakpoints": true
     }
   ]
 }

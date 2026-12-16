@@ -1,6 +1,6 @@
 # Architecture rules
 
-- Astra BTC analysis is an admin-only, user-triggered server function using the user's OpenAI key and timestamped current-window snapshots; its advisory output never enters odds, Model, Study, or order paths, so provider latency cannot delay trading.
+- Astra BTC analysis is admin-only and advisory: the manual card is user-triggered, and automatic per-window calls (astraAuto.server.ts, 1-minute cron, astra_* tables) run only while astra_settings.auto_enabled is true (default off) and claim a unique window row before each paid OpenAI call. Astra output never enters odds, Model, Study, or order paths, so provider latency and cost cannot touch trading.
 
 - 5m paper summary statistics paginate narrow settled-position reads independently of the recent 50-row trade log; slower summary refresh keeps full-history totals from delaying odds or trading.
 

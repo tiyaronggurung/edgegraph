@@ -1,5 +1,10 @@
 # Roadmap
 
+## Astra automatic calls + accuracy
+- [x] One Astra call per 5m and 15m window from BTC 1m candles, TA v2, trendlines and volume in/out; results recorded and scored; switch default OFF.
+- [x] Accuracy section on Crypto (under Model accuracy) and both Paper Desk tabs.
+- [ ] Runs only after publishing (the background check calls the published site) and after the user turns the switch ON.
+
 ## Astra BTC analysis
 - [x] Verify GPT-6.3 Astra model access with the saved OpenAI key.
 - [x] Add isolated on-demand analysis to Crypto and both Paper Desk timeframes; preserve odds and all trading paths.
