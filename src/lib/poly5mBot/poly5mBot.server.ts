@@ -10,6 +10,8 @@ import {
 import { areaUpFromPoints, situationKey } from "./situation";
 import { addResult, isAllowed } from "./learn";
 import { liveEntry, liveManage, liveSettle } from "./live.server";
+import { blockingRule, coachFeatures, ruleLabel } from "./coach";
+import { activeCoachRules } from "./coach.server";
 
 const WIN_MS = P5_WIN_SEC * 1000;
 
@@ -167,8 +169,16 @@ export async function runPoly5mBotTick() {
     const rangePct = ps.length > 5 ? ((Math.max(...ps) - Math.min(...ps)) / ps[ps.length - 1]) * 100 : null;
     const key = situationKey({ side: sig.side, odds: sig.odds, edge: sig.edge, elapsedSec: elapsed, flowImbalance: vol?.m3?.imbalance ?? null, areaUp: areaUpFromPoints(points), rangePct });
     Object.assign(row, { signal_side: sig.side, signal_odds: sig.odds, signal_ask: sig.ask, signal_sec: elapsed, situation: key });
-    const { data: st } = await sb.from("p5_situations").select("*").eq("key", key).maybeSingle();
-    const allowed = isAllowed(st ? { n: st.n, wins: st.wins, px_sum: Number(st.px_sum), pnl_per_dollar_sum: Number(st.pnl_per_dollar_sum) } : null);
+    // Astra coach rules are read here (never an Astra call), in parallel with the learning row, so entries are not delayed.
+    const [{ data: st }, coachRules] = await Promise.all([
+      sb.from("p5_situations").select("*").eq("key", key).maybeSingle(),
+      settings?.astra_coach ? activeCoachRules(sb).catch(() => []) : Promise.resolve([]),
+    ]);
+    const learned = isAllowed(st ? { n: st.n, wins: st.wins, px_sum: Number(st.px_sum), pnl_per_dollar_sum: Number(st.pnl_per_dollar_sum) } : null);
+    const feats = coachFeatures(key, sig.side, sig.ask, nowMs);
+    const coach = learned && feats ? blockingRule(coachRules, feats) : null;
+    const allowed = learned && !coach;
+    row.blocked_by = !learned ? "learning" : coach ? "astra" : null;
     // Fire the real order first (in parallel) so paper bookkeeping never delays the live fill.
     const liveP = settings?.live_enabled && allowed
       ? liveEntry(sb, { iso, slug: ev.marketSlug ?? `cpc-${slugFor(start)}`, side: sig.side, odds: sig.odds, ask: sig.ask, stake: Number(settings.live_stake ?? 10) }).catch((e) => `live error: ${String(e?.message ?? e).slice(0, 80)}`)
@@ -179,7 +189,7 @@ export async function runPoly5mBotTick() {
         const { error } = await sb.from("p5_positions").insert({ window_start: iso, side: sig.side, contracts: ct, entry_px: sig.ask, cost: Math.round(ct * sig.ask * 100) / 100, situation: key });
         if (!error) { row.traded = true; status = `bought ${sig.side} ${ct} @ ${Math.round(sig.ask * 100)}¢`; }
       }
-    } else status = allowed ? `signal ${sig.side} (bot off — shadow only)` : `signal ${sig.side} blocked by learning (${key})`;
+    } else status = allowed ? `signal ${sig.side} (bot off — shadow only)` : coach ? `signal ${sig.side} skipped by Astra coach (${ruleLabel(coach)})` : `signal ${sig.side} blocked by learning (${key})`;
     if (liveP) status = `${status} · ${await liveP}`;
   }
   await sb.from("p5_windows").upsert(row, { onConflict: "window_start" });

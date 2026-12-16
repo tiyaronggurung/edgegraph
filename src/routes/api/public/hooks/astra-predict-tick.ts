@@ -8,7 +8,11 @@ async function handler(request: Request) {
   if (authErr) return authErr;
   try {
     const { runAstraAutoTick } = await import("@/lib/astraAuto.server");
-    return Response.json({ ok: true, ...(await runAstraAutoTick()) });
+    const tick = await runAstraAutoTick();
+    // Once a day, Astra also reviews the 5m bot's trades (no-op when today's review exists or the coach is off).
+    const [{ supabaseAdmin }, { maybeDailyAstraCoach }] = await Promise.all([import("@/integrations/supabase/client.server"), import("@/lib/poly5mBot/coach.server")]);
+    const coach = await maybeDailyAstraCoach(supabaseAdmin).catch(() => null);
+    return Response.json({ ok: true, ...tick, coach });
   } catch (e) {
     return Response.json({ ok: false, error: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }

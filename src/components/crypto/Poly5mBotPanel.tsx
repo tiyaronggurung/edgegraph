@@ -1,11 +1,13 @@
 // 5m Polymarket paper bot panel (PAPER ONLY): switch, stake, status, trade log, situation table.
 import { useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
 import { MIN_SAMPLES, breakEven, smoothedWinRate } from "@/lib/poly5mBot/learn";
 import { paperStats, readAllStatsPositions } from "@/lib/poly5mBot/stats";
+import { ruleLabel, type CoachRule, type CoachStat } from "@/lib/poly5mBot/coach";
+import { runAstraCoachNow } from "@/lib/poly5mBot/coach.functions";
 
 const db = supabase as any;
 const usd = (v: number) => `${v < 0 ? "-" : "+"}$${Math.abs(v).toFixed(2)}`;
@@ -18,12 +20,13 @@ export function Poly5mBotPanel({ isAdmin }: { isAdmin: boolean }) {
     enabled: isAdmin,
     refetchInterval: 5000,
     queryFn: async () => {
-      const [s, pos, sit] = await Promise.all([
+      const [s, pos, sit, coach] = await Promise.all([
         db.from("p5_settings").select("*").eq("id", 1).maybeSingle(),
         db.from("p5_positions").select("*").order("window_start", { ascending: false }).limit(50),
         db.from("p5_situations").select("*").order("n", { ascending: false }).limit(60),
+        db.from("p5_astra_coach").select("id,status,summary,rules,ideas,scores,error,created_at").order("id", { ascending: false }).limit(6),
       ]);
-      return { s: s.data, pos: (pos.data ?? []) as any[], sit: (sit.data ?? []) as any[] };
+      return { s: s.data, pos: (pos.data ?? []) as any[], sit: (sit.data ?? []) as any[], coach: (coach.data ?? []) as any[] };
     },
   });
   const statsQuery = useQuery({
@@ -37,6 +40,12 @@ export function Poly5mBotPanel({ isAdmin }: { isAdmin: boolean }) {
       if (error) throw error;
       return data ?? [];
     }),
+  });
+  const review = useMutation({
+    mutationFn: () => runAstraCoachNow(),
+    onSuccess: (r) => { r.ok ? toast.success(r.status === "active" ? "Astra's new rules are live" : "Astra reviewed; no new rule held up") : toast.error(r.error ?? "Astra review failed"); },
+    onError: () => toast.error("Astra review failed"),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["poly5m-bot"] }),
   });
   if (!isAdmin) return null;
   const s = data?.s;
@@ -55,10 +64,23 @@ export function Poly5mBotPanel({ isAdmin }: { isAdmin: boolean }) {
   };
 
   const st = s?.last_status;
+  const coachRuns = data?.coach ?? [];
+  const active = coachRuns.find((c) => c.status === "active");
+  const latest = coachRuns[0];
+  const rules = (active?.rules ?? []) as CoachRule[];
+  const sc = active?.scores as { unseen: number; asIs: CoachStat; withRules: CoachStat } | undefined;
+  const setCoach = async (on: boolean) => {
+    const { error } = await db.rpc("p5_set_astra_coach", { p_on: on });
+    if (error) return toast.error(error.message);
+    toast.success(on ? "Astra coach on" : "Astra coach off");
+    qc.invalidateQueries({ queryKey: ["poly5m-bot"] });
+  };
+  const perDollar = (v: number | null | undefined) => (v == null ? "—" : `$${v.toFixed(2)}`);
+  const when = (iso: string) => new Date(iso).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   return (
     <section className="border border-border rounded-lg p-3 space-y-3 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="font-semibold">5m paper bot · Strategy 3 (65% entry · 88¢ TP · 38% rescue) — learns by situation</div>
+        <div className="font-semibold">5m paper bot · Strategy 3 (65% entry · 88¢ TP · 38% rescue) — learns by situation + Astra coach</div>
         <div className="flex items-center gap-2">
           <input
             className="w-16 bg-background border border-border rounded px-1 py-0.5"
@@ -78,6 +100,31 @@ export function Poly5mBotPanel({ isAdmin }: { isAdmin: boolean }) {
         <Stat label="Today win rate" value={stats ? winRate(stats.today) : missingStats} />
         <Stat label="Our UP now" value={st?.up != null ? `${(st.up * 100).toFixed(1)}%` : "—"} />
         <Stat label="Status" value={st?.status ?? "waiting for first tick"} />
+      </div>
+
+      <div className="border border-border rounded p-2 space-y-2" data-testid="astra-coach">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="font-semibold">Astra coach — Astra 6.3 studies every settled trade and tells the bot which entries to skip</div>
+          <div className="flex items-center gap-2">
+            <button onClick={() => review.mutate()} disabled={review.isPending} className="px-2 py-1 rounded border border-border bg-muted/30 disabled:opacity-50">{review.isPending ? "Astra is reviewing…" : "Ask Astra to review now"}</button>
+            <button onClick={() => setCoach(!s?.astra_coach)} aria-label="Astra coach switch" className={cn("px-3 py-1 rounded border border-border", s?.astra_coach ? "bg-primary text-primary-foreground" : "bg-muted/30")}>{s?.astra_coach ? "Coach ON" : "Coach OFF"}</button>
+          </div>
+        </div>
+        {!active && <div className="text-muted-foreground">No Astra rules are live yet.{latest?.status === "rejected" ? " Astra's last suggestions did not hold up on unseen trades, so none were applied." : latest?.status === "error" ? ` Last review failed: ${latest.error}.` : ""}</div>}
+        {active && <>
+          <div className="text-muted-foreground">Rules live since {when(active.created_at)}{s?.astra_coach ? "" : " — coach is OFF, so the bot ignores them"}:</div>
+          <ul className="space-y-1">{rules.map((r) => <li key={ruleLabel(r)}><span className="font-mono text-destructive">skip {ruleLabel(r)}</span> <span className="text-muted-foreground">— {r.why}</span></li>)}</ul>
+          {sc && <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <Stat label="Unseen trades tested" value={String(sc.unseen)} />
+            <Stat label="Profit per $1 · bot alone" value={`${perDollar(sc.asIs.pnlPerDollar)} (${sc.asIs.n})`} />
+            <Stat label="Profit per $1 · with Astra" value={`${perDollar(sc.withRules.pnlPerDollar)} (${sc.withRules.n})`} tone="up" />
+            <Stat label="Win rate · with Astra" value={sc.withRules.winPct == null ? "—" : `${sc.withRules.winPct}%`} />
+          </div>}
+          {active.summary && <div>{active.summary}</div>}
+          {(active.ideas ?? []).length > 0 && <details><summary className="cursor-pointer text-muted-foreground">Astra's other ideas (not applied)</summary><ul className="list-disc pl-4 space-y-1 mt-1">{(active.ideas as string[]).map((i) => <li key={i}>{i}</li>)}</ul></details>}
+        </>}
+        {latest && latest.id !== active?.id && latest.status !== "pending" && active && <div className="text-muted-foreground">Latest review ({when(latest.created_at)}): {latest.status === "rejected" ? "new suggestions did not hold up on unseen trades; current rules kept." : latest.status === "error" ? `failed (${latest.error}); current rules kept.` : latest.status}</div>}
+        <div className="text-[10px] text-muted-foreground">Astra reviews once a day. A rule goes live only if the trades it skips earned less than the bot's average on trades Astra never saw. Each review is billed to your OpenAI account. Astra is never called while the bot is deciding, so entries are not slowed.</div>
       </div>
 
       <div>
