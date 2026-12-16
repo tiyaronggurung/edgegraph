@@ -14,6 +14,7 @@ const NAV: NavItem[] = [
   { to: "/analyze", label: "Analyze" },
   { to: "/live", label: "Live Markets" },
   { to: "/crypto", label: "₿ Crypto" },
+  { to: "/paper-desk", label: "Paper Desk" },
   {
     label: "Research",
     children: [
@@ -28,7 +29,6 @@ const NAV: NavItem[] = [
     children: [
       { to: "/history", label: "P&L / History" },
       { to: "/strategies", label: "Strategies" },
-      { to: "/paper-desk", label: "Paper Desk" },
       { to: "/hedge", label: "Hedge" },
     ],
   },
