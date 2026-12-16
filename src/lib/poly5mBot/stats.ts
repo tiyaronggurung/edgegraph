@@ -3,7 +3,14 @@ const nyDay = (date: Date) => date.toLocaleDateString("en-US", { timeZone: "Amer
 
 export function paperStats(positions: StatsPosition[], now = new Date()) {
   const settled = positions.filter((p) => p.settled && p.pnl != null);
-  const today = settled.filter((p) => nyDay(new Date(p.window_start)) === nyDay(now));
+  // Only rows within 36h can share today's New York date; skipping the rest keeps
+  // thousands of old trades from being date-formatted on every redraw. Same result.
+  const todayKey = nyDay(now);
+  const nowMs = now.getTime();
+  const today = settled.filter((p) => {
+    const t = Date.parse(p.window_start);
+    return Math.abs(nowMs - t) < 36 * 3600_000 && nyDay(new Date(t)) === todayKey;
+  });
   const summarize = (rows: StatsPosition[]) => ({
     pnl: rows.reduce((sum, p) => sum + Number(p.pnl), 0),
     count: rows.length,

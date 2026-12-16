@@ -1,7 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useServerFn } from "@tanstack/react-start";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { useLiveCompositeSpot } from "@/hooks/useLiveCompositeSpot";
 import { useStrikeOdds } from "@/hooks/useStrikeOdds";
 import { compositeFlowBlend } from "@/lib/compositeFlowBlend";
@@ -23,6 +23,13 @@ import { AstraBtcPanel } from "@/components/crypto/AstraBtcPanel";
 import { AstraAccuracyPanel } from "@/components/crypto/AstraAccuracyPanel";
 import type { StrikeOddsContext } from "@/hooks/useStrikeOdds";
 
+// The page redraws on every price tick; these panels don't use the price, so they skip those redraws.
+const QuadPaperPanelM = memo(QuadPaperPanel);
+const Poly5mBotPanelM = memo(Poly5mBotPanel);
+const Poly5mLivePanelM = memo(Poly5mLivePanel);
+const AstraAccuracyPanelM = memo(AstraAccuracyPanel);
+const BtcPriceVolumeCardM = memo(BtcPriceVolumeCard);
+
 // 15m chart stays mounted when hidden: it keeps saving odds points Option B reads.
 function OddsTabs({ tab15, spot, spotObservedAt, ctx5m, isAdmin }: { tab15: React.ReactNode; spot: number | null; spotObservedAt: number | null; ctx5m?: StrikeOddsContext; isAdmin: boolean }) {
   const [tab, setTab] = useState<"15" | "5">("15");
@@ -43,8 +50,8 @@ function OddsTabs({ tab15, spot, spotObservedAt, ctx5m, isAdmin }: { tab15: Reac
       {/* 5m panel also stays mounted so its graph keeps building from page load. */}
       <div className={tab === "5" ? "space-y-2" : "hidden"}>
         <Odds5mPanel spot={spot} ctx={ctx5m} isAdmin={isAdmin} spotObservedAt={spotObservedAt} />
-        {tab === "5" && <Poly5mLivePanel isAdmin={isAdmin} />}
-        {tab === "5" && <Poly5mBotPanel isAdmin={isAdmin} />}
+        {tab === "5" && <Poly5mLivePanelM isAdmin={isAdmin} />}
+        {tab === "5" && <Poly5mBotPanelM isAdmin={isAdmin} />}
       </div>
     </div>
   );
@@ -116,15 +123,9 @@ function useRows<T>(key: string, fn: () => Promise<{ data: T | null; error: any 
 function PaperDesk() {
   const { isAdmin } = usePlan();
   const qc = useQueryClient();
-  const [range, setRange] = useState<(typeof RANGES)[number]>(RANGES[3]);
-  const [tab, setTab] = useState<"active" | "closed" | "activity">("active");
-  const [limit, setLimit] = useState(50);
 
   const summary = useRows<any>("summary", () => db.from("pb_v_summary").select("*").maybeSingle());
   const idx = useRows<any[]>("idx", () => db.from("pb_index_prices").select("*"));
-  const active = useRows<any[]>("active", () => db.from("pb_v_active_positions").select("*"));
-  const closed = useRows<any[]>("closed", () => db.from("pb_v_closed_positions").select("*").limit(500));
-  const activity = useRows<any[]>("activity", () => db.from("pb_v_activity").select("*").limit(500));
 
   const s = summary.data;
   const live = s?.last_tick_at && Date.now() - Date.parse(s.last_tick_at) < 30_000;
@@ -221,31 +222,6 @@ function PaperDesk() {
   });
   const pUp = odds.pUp;
   const gap = spot != null && strike != null ? spot - strike : null;
-  // Real-money P&L only — Paper Desk's live Kalshi fills (source "paper_desk_live"),
-  // settled results from crypto_trades. Paper equity is no longer charted.
-  const realTrades = useRows<any[]>(
-    `real-${range.s}`,
-    () => {
-      let q = db
-        .from("crypto_trades")
-        .select("id, created_at, status, pnl_usd, raw")
-        .eq("status", "settled")
-        .filter("inputs_snapshot->>source", "eq", "paper_desk_live");
-      if (range.s > 0) q = q.gte("created_at", new Date(Date.now() - range.s * 1000).toISOString());
-      return q.order("created_at", { ascending: true }).limit(2000) as never;
-    },
-  );
-  const pts = (realTrades.data ?? [])
-    .map((r) => ({ t: r.raw?.settle?.at ?? r.created_at, pnl: Number(r.pnl_usd ?? 0) }))
-    .sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
-  let realAcc = 0;
-  const cum = pts.map((p) => { realAcc += p.pnl; return { t: p.t, pnl: realAcc }; });
-  // Seed a zero point just before the first settle so a single trade still draws a line.
-  if (cum.length === 1) cum.unshift({ t: new Date(Date.parse(cum[0].t) - 60_000).toISOString(), pnl: 0 });
-  const rangePnl = realAcc;
-  const up = rangePnl >= 0;
-  const winRate = s && s.settled_markets > 0 ? `${((s.winning_markets / s.settled_markets) * 100).toFixed(0)}%` : "—";
-
   const control = async (running: boolean) => {
     const { error } = await db.rpc("paper_bot_update_settings", { p_running: running, p_series: null, p_strategy: null, p_taker_fee_rate: null });
     if (error) return toast.error(error.message);
@@ -268,7 +244,6 @@ function PaperDesk() {
     qc.invalidateQueries({ queryKey: ["paper-desk"] });
   };
 
-  const rows = tab === "active" ? active.data ?? [] : tab === "closed" ? closed.data ?? [] : activity.data ?? [];
 
   return (
     <div className="space-y-4 font-mono">
@@ -314,7 +289,7 @@ function PaperDesk() {
       {s?.last_error && <p className="text-[11px] text-[color:var(--color-destructive)]">⚠ {s.last_error}</p>}
 
       {/* Exact Crypto page card — same odds engine, same query keys */}
-      <BtcPriceVolumeCard />
+      <BtcPriceVolumeCardM />
 
       {/* Live data strip — identical feeds to the crypto page: our odds,
           Kalshi prices, composite price vs strike, window volume, clock */}
@@ -365,7 +340,7 @@ function PaperDesk() {
             volumeIn: winLeg?.buy ?? null, volumeOut: winLeg?.sell ?? null,
             flowImbalance: compFlow?.imbalance ?? imbM3, rsi: hist?.live?.m1?.rsi ?? null,
           } : null} />
-          <AstraAccuracyPanel windowSec={900} />
+          <AstraAccuracyPanelM windowSec={900} />
         </>}
         spot={liveSpot.targetSpot ?? spot ?? null}
         spotObservedAt={liveSpot.lastTickMs}
@@ -380,9 +355,58 @@ function PaperDesk() {
         isAdmin={isAdmin}
       />
 
-      <QuadPaperPanel isAdmin={isAdmin} />
+      <QuadPaperPanelM isAdmin={isAdmin} />
 
 
+      <DeskLedger />
+
+      <p className="text-[10px] text-muted-foreground">
+        Simulated paper trading on Kalshi's public data. No real orders. Total P&L = cash + open positions at the current bid − starting budget, fees included.
+      </p>
+    </div>
+  );
+}
+
+// Bot stats, real-money P&L chart and position tables. Kept apart from the
+// live price so it redraws only when its own data changes.
+const DeskLedger = memo(function DeskLedger() {
+  const [range, setRange] = useState<(typeof RANGES)[number]>(RANGES[3]);
+  const [tab, setTab] = useState<"active" | "closed" | "activity">("active");
+  const [limit, setLimit] = useState(50);
+  const summary = useRows<any>("summary", () => db.from("pb_v_summary").select("*").maybeSingle());
+  const active = useRows<any[]>("active", () => db.from("pb_v_active_positions").select("*"));
+  const closed = useRows<any[]>("closed", () => db.from("pb_v_closed_positions").select("*").limit(500));
+  const activity = useRows<any[]>("activity", () => db.from("pb_v_activity").select("*").limit(500));
+  const s = summary.data;
+  // Real-money P&L only — Paper Desk's live Kalshi fills (source "paper_desk_live"),
+  // settled results from crypto_trades. Paper equity is no longer charted.
+  const realTrades = useRows<any[]>(
+    `real-${range.s}`,
+    () => {
+      let q = db
+        .from("crypto_trades")
+        .select("id, created_at, status, pnl_usd, raw")
+        .eq("status", "settled")
+        .filter("inputs_snapshot->>source", "eq", "paper_desk_live");
+      if (range.s > 0) q = q.gte("created_at", new Date(Date.now() - range.s * 1000).toISOString());
+      return q.order("created_at", { ascending: true }).limit(2000) as never;
+    },
+  );
+  const pts = (realTrades.data ?? [])
+    .map((r) => ({ t: r.raw?.settle?.at ?? r.created_at, pnl: Number(r.pnl_usd ?? 0) }))
+    .sort((a, b) => Date.parse(a.t) - Date.parse(b.t));
+  let realAcc = 0;
+  const cum = pts.map((p) => { realAcc += p.pnl; return { t: p.t, pnl: realAcc }; });
+  // Seed a zero point just before the first settle so a single trade still draws a line.
+  if (cum.length === 1) cum.unshift({ t: new Date(Date.parse(cum[0].t) - 60_000).toISOString(), pnl: 0 });
+  const rangePnl = realAcc;
+  const up = rangePnl >= 0;
+  const winRate = s && s.settled_markets > 0 ? `${((s.winning_markets / s.settled_markets) * 100).toFixed(0)}%` : "—";
+
+  const rows = tab === "active" ? active.data ?? [] : tab === "closed" ? closed.data ?? [] : activity.data ?? [];
+
+  return (
+    <>
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
         <section className="border border-border rounded-lg p-4 space-y-4">
           <div className="flex items-center gap-3">
@@ -468,13 +492,9 @@ function PaperDesk() {
           <button onClick={() => setLimit((l) => l + 50)} className="text-[11px] uppercase tracking-widest text-muted-foreground hover:text-foreground">Show more</button>
         )}
       </section>
-
-      <p className="text-[10px] text-muted-foreground">
-        Simulated paper trading on Kalshi's public data. No real orders. Total P&L = cash + open positions at the current bid − starting budget, fees included.
-      </p>
-    </div>
+    </>
   );
-}
+});
 
 function Stat({ l, v }: { l: string; v: string }) {
   return (

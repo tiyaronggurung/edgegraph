@@ -2,7 +2,7 @@
 // Presentation only: samples the odds already computed on the page, saves
 // each window's line + strike + result for replay. Never feeds trading,
 // model, Study or exit paths.
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, History } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -240,7 +240,37 @@ export function LiveOddsLineChart({
   const uy = sep ? (upTop ? Math.min(upLabelY, downLabelY) - 12 : Math.max(upLabelY, downLabelY) + 12) : upLabelY;
   const dy = sep ? (upTop ? Math.max(upLabelY, downLabelY) + 12 : Math.min(upLabelY, downLabelY) - 12) : downLabelY;
 
-  const settled = (history.data ?? []).filter((h) => h.result && Date.parse(h.window_start) !== winStart);
+  const historyRows = history.data;
+  const settled = useMemo(
+    () => (historyRows ?? []).filter((h) => h.result && Date.parse(h.window_start) !== winStart),
+    [historyRows, winStart],
+  );
+  // Built once per data change, not on every price tick: formatting ~96 rows per frame froze the page.
+  const pastRows = useMemo(() => settled.map((h) => {
+            const isUp = h.result === "UP";
+            const active = selected === h.window_start;
+            const ws = Date.parse(h.window_start);
+            return (
+              <button
+                key={h.window_start}
+                onClick={() => { setSelected(active ? null : h.window_start); setHover(null); }}
+                className={cn(
+                  "flex items-center justify-between gap-2 px-2 py-1 rounded border text-left text-[11px] tabular-nums",
+                  active ? "bg-card border-foreground/40" : "border-border hover:bg-card",
+                )}
+              >
+                <span className="flex flex-col">
+                  <span className="font-semibold">
+                    {new Date(ws).toLocaleDateString([], { month: "short", day: "numeric" })} · {fmtTime(ws)}–{fmtTime(ws + WIN_MS)}
+                  </span>
+                  <span className="text-muted-foreground">strike {usd0(h.strike)} · close {usd0(h.close_spot)}</span>
+                </span>
+                <span className={cn("shrink-0 font-bold", isUp ? "text-[color:var(--color-primary)]" : "text-[color:var(--color-destructive)]")}>
+                  {isUp ? "▲ UP ✓" : "▼ DOWN ✓"}
+                </span>
+              </button>
+            );
+          }), [settled, selected]);
   const gap = !sel && spot != null && strike != null ? spot - strike : null;
 
   return (
@@ -364,31 +394,7 @@ export function LiveOddsLineChart({
         <div id={pastId} hidden={!pastOpen} className="mt-2" data-testid="settled-list">
         {settled.length === 0 && <span className="text-[11px] text-muted-foreground">results appear here as windows close</span>}
         <div className="max-h-56 overflow-y-auto flex flex-col gap-1 pr-1">
-          {settled.map((h) => {
-            const isUp = h.result === "UP";
-            const active = selected === h.window_start;
-            const ws = Date.parse(h.window_start);
-            return (
-              <button
-                key={h.window_start}
-                onClick={() => { setSelected(active ? null : h.window_start); setHover(null); }}
-                className={cn(
-                  "flex items-center justify-between gap-2 px-2 py-1 rounded border text-left text-[11px] tabular-nums",
-                  active ? "bg-card border-foreground/40" : "border-border hover:bg-card",
-                )}
-              >
-                <span className="flex flex-col">
-                  <span className="font-semibold">
-                    {new Date(ws).toLocaleDateString([], { month: "short", day: "numeric" })} · {fmtTime(ws)}–{fmtTime(ws + WIN_MS)}
-                  </span>
-                  <span className="text-muted-foreground">strike {usd0(h.strike)} · close {usd0(h.close_spot)}</span>
-                </span>
-                <span className={cn("shrink-0 font-bold", isUp ? "text-[color:var(--color-primary)]" : "text-[color:var(--color-destructive)]")}>
-                  {isUp ? "▲ UP ✓" : "▼ DOWN ✓"}
-                </span>
-              </button>
-            );
-          })}
+          {pastRows}
         </div>
         </div>
       </div>
