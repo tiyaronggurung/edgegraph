@@ -42,7 +42,10 @@ function nyMidnightUtcMs(nowMs: number): number {
 
 export const getCompositeDayTotals = createServerFn({ method: "GET" })
   .middleware([requireSupabaseAuth])
-  .handler(async ({ context }): Promise<CompositeDayTotals> => {
+  .handler(async ({ context }): Promise<CompositeDayTotals> => loadCompositeDayTotals(context.supabase));
+
+/** Same read as the handler, exposed so Astra's cron can see the card's "today so far" line. */
+export async function loadCompositeDayTotals(supabase: any): Promise<CompositeDayTotals> {
     const dayStart = nyMidnightUtcMs(Date.now());
     const dayStartIso = new Date(dayStart).toISOString();
     const empty: CompositeDayTotals = {
@@ -71,7 +74,7 @@ export const getCompositeDayTotals = createServerFn({ method: "GET" })
     const last = new Map<string, Row>();
     const PAGE = 1000;
     for (let page = 0; page < 12; page++) {
-      const { data, error } = await context.supabase
+      const { data, error } = await supabase
         .from("btc_composite_flow_log")
         .select(
           "window_start, recorded_at, composite_in_btc, composite_out_btc, composite_avg_in, composite_avg_out",
@@ -89,7 +92,7 @@ export const getCompositeDayTotals = createServerFn({ method: "GET" })
     }
     if (last.size === 0) return empty;
     return finalize(last, dayStartIso);
-  });
+}
 
 function finalize(
   last: Map<

@@ -25,3 +25,4 @@
 - 5m-only odds tuning (12s velocity, 60s late fade, 5m volume in/out fake-move filter) is gated on windowSec < 900 or 5m-only context fields; 15m output must stay byte-identical.
 
 - Paper Desk redraws on every price frame: panels that don't take the price are wrapped with memo in paper-desk.tsx, the ledger is its own memoized component, and long lists (past windows, all-time stats) are built outside the per-frame path; otherwise the page pegs the browser.
+- Astra's per-window call rebuilds the Paper Desk top card server-side (deskCard in astraAuto.server.ts) by calling the pure computeStrikeOdds core plus saved volume rows, inside the Astra cron only; read-only input, so the card and Astra see the same numbers and nothing reaches odds or orders.
