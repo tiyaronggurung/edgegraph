@@ -19,10 +19,11 @@ import { LiveOddsLineChart } from "@/components/crypto/LiveOddsLineChart";
 import { Odds5mPanel } from "@/components/crypto/Odds5mPanel";
 import { Poly5mBotPanel } from "@/components/crypto/Poly5mBotPanel";
 import { Poly5mLivePanel } from "@/components/crypto/Poly5mLivePanel";
+import { AstraBtcPanel } from "@/components/crypto/AstraBtcPanel";
 import type { StrikeOddsContext } from "@/hooks/useStrikeOdds";
 
 // 15m chart stays mounted when hidden: it keeps saving odds points Option B reads.
-function OddsTabs({ tab15, spot, ctx5m, isAdmin }: { tab15: React.ReactNode; spot: number | null; ctx5m?: StrikeOddsContext; isAdmin: boolean }) {
+function OddsTabs({ tab15, spot, spotObservedAt, ctx5m, isAdmin }: { tab15: React.ReactNode; spot: number | null; spotObservedAt: number | null; ctx5m?: StrikeOddsContext; isAdmin: boolean }) {
   const [tab, setTab] = useState<"15" | "5">("15");
   return (
     <div className="space-y-2">
@@ -40,7 +41,7 @@ function OddsTabs({ tab15, spot, ctx5m, isAdmin }: { tab15: React.ReactNode; spo
       <div className={tab === "15" ? "" : "hidden"}>{tab15}</div>
       {/* 5m panel also stays mounted so its graph keeps building from page load. */}
       <div className={tab === "5" ? "space-y-2" : "hidden"}>
-        <Odds5mPanel spot={spot} ctx={ctx5m} />
+        <Odds5mPanel spot={spot} ctx={ctx5m} isAdmin={isAdmin} spotObservedAt={spotObservedAt} />
         {tab === "5" && <Poly5mLivePanel isAdmin={isAdmin} />}
         {tab === "5" && <Poly5mBotPanel isAdmin={isAdmin} />}
       </div>
@@ -355,8 +356,17 @@ function PaperDesk() {
         price={spot}
       />
       <OddsTabs
-        tab15={<LiveOddsLineChart upAsk={odds.upAsk} winStart={winStart} strike={strike ?? null} spot={spot} secsLeft={liveSecsLeft} />}
+        tab15={<>
+          <LiveOddsLineChart upAsk={odds.upAsk} winStart={winStart} strike={strike ?? null} spot={spot} secsLeft={liveSecsLeft} />
+          <AstraBtcPanel isAdmin={isAdmin} snapshot={oddsSpot != null && strike != null && strike > 0 ? {
+            windowSec: 900, windowStart: winStart, capturedAt: liveSpot.lastTickMs ?? 0, spot: oddsSpot, strike,
+            ourUp: odds.pUp, marketUp: kalshiMarket?.yesPrice ?? null,
+            volumeIn: winLeg?.buy ?? null, volumeOut: winLeg?.sell ?? null,
+            flowImbalance: compFlow?.imbalance ?? imbM3, rsi: hist?.live?.m1?.rsi ?? null,
+          } : null} />
+        </>}
         spot={liveSpot.targetSpot ?? spot ?? null}
+        spotObservedAt={liveSpot.lastTickMs}
         ctx5m={{
           win5VolIn: win?.w5Start === Math.floor(Date.now() / 300_000) * 300_000 ? (win?.w5?.buy ?? null) : null,
           win5VolOut: win?.w5Start === Math.floor(Date.now() / 300_000) * 300_000 ? (win?.w5?.sell ?? null) : null,

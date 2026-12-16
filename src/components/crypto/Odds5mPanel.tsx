@@ -5,6 +5,7 @@ import { fetchPolymarket5m } from "@/lib/polymarket5m.functions";
 import { cn } from "@/lib/utils";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { AstraBtcPanel } from "./AstraBtcPanel";
 
 const db = supabase as any;
 type Saved5m = { window_start: string; strike: number | null; close_spot: number | null; result: string | null; points: [number, number][]; poly_points: [number, number][] };
@@ -21,7 +22,7 @@ const WIN_MS = 300_000;
 const TAPE_MAX = 6000; // ~10 min at 100ms
 const W = 900, H = 160, PAD_R = 60;
 
-export function Odds5mPanel({ spot, ctx }: { spot: number | null; ctx?: StrikeOddsContext }) {
+export function Odds5mPanel({ spot, ctx, isAdmin = false, spotObservedAt = null }: { spot: number | null; ctx?: StrikeOddsContext; isAdmin?: boolean; spotObservedAt?: number | null }) {
   const pollFn = useServerFn(fetchPolymarket5m);
   const [now, setNow] = useState(Date.now());
   const winStart = Math.floor(now / WIN_MS) * WIN_MS;
@@ -169,6 +170,7 @@ export function Odds5mPanel({ spot, ctx }: { spot: number | null; ctx?: StrikeOd
   const fmtT = (iso: string) => new Date(iso).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" });
 
   return (
+    <>
     <section className="border border-border rounded-lg p-3 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <div className="font-semibold">Our 5m odds · Polymarket window</div>
@@ -249,6 +251,12 @@ export function Odds5mPanel({ spot, ctx }: { spot: number | null; ctx?: StrikeOd
         Display only — same odds math as 15m with a 5-minute clock, including 1m/15m RSI·MACD·SMA, the SMA 10/50/200 stack and last-3-min taker flow. Not used by any bot.
       </div>
     </section>
+    {!past && <AstraBtcPanel isAdmin={isAdmin} snapshot={spot != null && k != null ? {
+      windowSec: 300, windowStart: winStart, capturedAt: spotObservedAt ?? 0, spot, strike: k, ourUp: up, marketUp: polyUp,
+      volumeIn: ctx?.win5VolIn ?? null, volumeOut: ctx?.win5VolOut ?? null,
+      flowImbalance: ctx?.flowImbalance ?? null, rsi: ctx?.m1?.rsi ?? null,
+    } : null} />}
+    </>
   );
 }
 

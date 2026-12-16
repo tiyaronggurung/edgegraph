@@ -1,5 +1,7 @@
 # Architecture rules
 
+- Astra BTC analysis is an admin-only, user-triggered server function using the user's OpenAI key and timestamped current-window snapshots; its advisory output never enters odds, Model, Study, or order paths, so provider latency cannot delay trading.
+
 - 5m paper summary statistics paginate narrow settled-position reads independently of the recent 50-row trade log; slower summary refresh keeps full-history totals from delaying odds or trading.
 
 - Paper Desk's read-only volume display subscribes to Crypto's existing query keys and uses a dedicated presentation component; keep it separate from trading decisions to avoid changing live orders.

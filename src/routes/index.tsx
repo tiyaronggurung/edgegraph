@@ -12,6 +12,8 @@ export const Route = createFileRoute("/")({
       { name: "description", content: "Upload live betting graphs, track market movement, detect hidden patterns, and estimate high-confidence outcomes." },
       { property: "og:title", content: "EdgeGraph AI — AI Pattern Learning for Sports Betting Graphs" },
       { property: "og:description", content: "Upload live betting graphs, track market movement, detect hidden patterns, and estimate high-confidence outcomes." },
+      { property: "og:type", content: "website" },
+      { name: "twitter:card", content: "summary" },
     ],
   }),
   component: Landing,

@@ -22,6 +22,7 @@ import { detectBigFlip } from "@/lib/bigFlipDetector.functions";
 import { OurOddsLiveHunterPanel } from "@/components/crypto/OurOddsLiveHunterPanel";
 import { VolumeFlowPanel } from "@/components/crypto/VolumeFlowPanel";
 import { BtcPriceVolumeCard } from "@/components/crypto/BtcPriceVolumeCard";
+import { AstraMarketPanel } from "@/components/crypto/AstraBtcPanel";
 import { BtcAgreementPanel } from "@/components/crypto/BtcAgreementPanel";
 import { VerdictBetPanel } from "@/components/crypto/VerdictBetPanel";
 import { AgreementBetPanel } from "@/components/crypto/AgreementBetPanel";
@@ -4061,6 +4062,8 @@ function CryptoPage() {
       <VerdictBetPanel />
 
       <BtcPriceVolumeCard />
+
+      <AstraMarketPanel markets={data?.markets ?? []} />
 
       {data && <TopPick markets={data.markets} />}
 

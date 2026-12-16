@@ -1,5 +1,11 @@
 # Roadmap
 
+## Astra BTC analysis
+- [x] Verify GPT-6.3 Astra model access with the saved OpenAI key.
+- [x] Add isolated on-demand analysis to Crypto and both Paper Desk timeframes; preserve odds and all trading paths.
+- [x] 21 targeted tests passed; build OK; real Coinbase spot and Polymarket US strike produced a valid Astra response; signed-out Paper Desk redirected to login.
+- [ ] Verify signed-in Analyze BTC on Crypto and both Paper Desk tabs; blocked because sandbox sign-in reports the account database is temporarily inaccessible.
+
 ## 5m all-time statistics
 - [x] Add all-time P&L and win rate alongside today, current odds and status; paginate all settled history independently of the recent log.
 - [ ] Verify statistics tests and signed-in display; odds and trading unchanged.
