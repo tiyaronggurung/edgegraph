@@ -205,7 +205,7 @@ export async function persistFits(fits: IsotonicFit[], dataCutoff?: string): Pro
   const rows = fits.map(f => ({
     scope: f.scope,
     time_bucket: f.timeBucket,
-    pins: f.pins as unknown as import("@/integrations/supabase/types").Json,
+    pins: f.pins.map(pin => ({ p: pin.p, y: pin.y })),
     n_train: f.nTrain,
     n_test: f.nTest,
     brier_train: f.brierTrain,
