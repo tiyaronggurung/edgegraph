@@ -1,6 +1,7 @@
 # Architecture rules
 
 - Astra BTC analysis is admin-only and advisory: the manual card is user-triggered, and automatic per-window calls (astraAuto.server.ts, 1-minute cron, astra_* tables) run only while astra_settings.auto_enabled is true (default off) and claim a unique window row before each paid OpenAI call. Astra output never enters odds, Model, Study, or order paths, so provider latency and cost cannot touch trading.
+- Our-odds-vs-venue scoring lives in the pure oddsEdge helper and reads both saved lines on the venue's sample times; the 15m recorder saves Kalshi's mid in market_points beside our line. It is comparison data for display and Astra context only, so it can never move odds or orders.
 
 - 5m paper summary statistics paginate narrow settled-position reads independently of the recent 50-row trade log; slower summary refresh keeps full-history totals from delaying odds or trading.
 

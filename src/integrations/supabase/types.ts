@@ -4978,6 +4978,7 @@ export type Database = {
       live_odds_windows: {
         Row: {
           close_spot: number | null
+          market_points: NonNullable<Json>
           points: NonNullable<Json>
           result: string | null
           strike: number | null
@@ -4987,6 +4988,7 @@ export type Database = {
         ComputedFields: never
         Insert: {
           close_spot?: number | null
+          market_points?: NonNullable<Json>
           points?: NonNullable<Json>
           result?: string | null
           strike?: number | null
@@ -4995,6 +4997,7 @@ export type Database = {
         }
         Update: {
           close_spot?: number | null
+          market_points?: NonNullable<Json>
           points?: NonNullable<Json>
           result?: string | null
           strike?: number | null

@@ -5,6 +5,8 @@ import { supabase } from "@/integrations/supabase/client";
 import { Switch } from "@/components/ui/switch";
 import { usePlan } from "@/hooks/usePlan";
 import { winRate, type AstraWindowSec } from "@/lib/astraAuto";
+import { EDGE_MIN_WINDOWS } from "@/lib/oddsEdge";
+import { getOddsEdge } from "@/lib/oddsEdge.functions";
 
 const pct = (n: number | null) => (n == null ? "—" : `${(n * 100).toFixed(1)}%`);
 const nyTime = (isoStr: string) => new Date(isoStr).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hour12: false });
@@ -29,6 +31,28 @@ async function loadAstra(frames: AstraWindowSec[]) {
 
 function Stat({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return <div className="px-3 py-2"><div className="text-[10px] uppercase tracking-wider text-muted-foreground">{label}</div><div className="text-sm font-semibold tabular-nums">{value}</div>{sub && <div className="text-[10px] text-muted-foreground tabular-nums">{sub}</div>}</div>;
+}
+
+/** Our own odds line scored against the venue's price line on settled windows: who showed the winner first, who was closer. */
+function OddsEdgeBlock({ ws }: { ws: AstraWindowSec }) {
+  const q = useQuery({ queryKey: ["odds-edge", ws], queryFn: () => getOddsEdge({ data: { windowSec: ws } }), refetchInterval: 300_000, staleTime: 120_000 });
+  const venue = ws === 300 ? "Polymarket" : "Kalshi";
+  const e = q.data?.edge;
+  const share = (n: number, of: number) => (of > 0 ? `${Math.round((n / of) * 100)}%` : "—");
+  return <div className="border-t border-border" data-testid={`odds-edge-${ws}`}>
+    <div className="px-4 pt-2 text-[10px] uppercase tracking-wider text-muted-foreground">Our odds vs {venue} — are we faster and better?</div>
+    {!q.data ? <p className="px-4 py-2 text-muted-foreground">{q.isError ? "Comparison could not be loaded." : "Loading comparison…"}</p>
+      : !e || e.windows < EDGE_MIN_WINDOWS ? <p className="px-4 py-2 text-muted-foreground">Collecting: {e?.windows ?? 0} of {EDGE_MIN_WINDOWS} finished windows with both lines saved. {ws === 900 && "Kalshi's price line started saving today."}</p>
+      : <>
+        <div className="grid grid-cols-2 sm:grid-cols-4 divide-x divide-border mt-1 border-t border-border">
+          <Stat label="Showed winner first" value={`Ours ${share(e.oursFirst, e.windows)}`} sub={`${venue} ${share(e.marketFirst, e.windows)} · same time ${share(e.sameTime, e.windows)}`} />
+          <Stat label="Median head start" value={e.medianLeadSec == null ? "—" : `${e.medianLeadSec > 0 ? "+" : ""}${Math.round(e.medianLeadSec)}s`} sub={e.medianLeadSec == null ? "" : e.medianLeadSec > 0 ? "ours earlier" : e.medianLeadSec < 0 ? `${venue} earlier` : "no lead"} />
+          <Stat label="Miss score (lower wins)" value={`Ours ${e.brierOurs?.toFixed(3) ?? "—"}`} sub={`${venue} ${e.brierMarket?.toFixed(3) ?? "—"}`} />
+          <Stat label="When we disagreed" value={`Ours right ${share(e.disagreeOursRight, e.disagreeWindows)}`} sub={`${e.disagreeWindows} windows`} />
+        </div>
+        <p className="px-4 py-2 text-muted-foreground border-t border-border">Last {e.windows} finished windows. Fake-outs (65%+ on the losing side): ours {share(e.fakeOutsOurs, e.windows)} · {venue} {share(e.fakeOutsMarket, e.windows)}. "First" means reaching 60%+ on the winner and holding it to the close.</p>
+      </>}
+  </div>;
 }
 
 export function AstraAccuracyPanel({ windowSec }: { windowSec?: AstraWindowSec }) {
@@ -88,8 +112,9 @@ export function AstraAccuracyPanel({ windowSec }: { windowSec?: AstraWindowSec }
             </tr>)}</tbody>
           </table>
         </div>}
+        <OddsEdgeBlock ws={ws} />
       </div>;
     })}
-    <p className="px-4 py-2 text-muted-foreground border-t border-border">Astra reads BTC 1m candles, TA v2, trendlines and volume in/out, then calls UP or DOWN once per window. Each call is billed to your OpenAI account. Opinion only — it does not change odds or place trades.</p>
+    <p className="px-4 py-2 text-muted-foreground border-t border-border">Astra reads BTC 1m candles, TA v2, trendlines, volume in/out and our own odds with their measured record against the venue, then calls UP or DOWN once per window. Each call is billed to your OpenAI account. Opinion only — it does not change odds or place trades.</p>
   </section>;
 }

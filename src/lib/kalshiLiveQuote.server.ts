@@ -58,3 +58,23 @@ export async function fetchLiveBidCents(ticker: string, side: "YES" | "NO"): Pro
     return null;
   }
 }
+
+// Live Kalshi YES price (mid of best bid and ask, 0..1) from one orderbook read. Display/recording only; null on any failure.
+export async function fetchLiveYesMid(ticker: string): Promise<number | null> {
+  try {
+    const res = await fetch(`${KALSHI}/markets/${encodeURIComponent(ticker)}/orderbook?depth=5`, {
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(2_000),
+    });
+    if (!res.ok) return null;
+    const ob = ((await res.json()) as { orderbook_fp?: { yes_dollars?: Level[]; no_dollars?: Level[] } }).orderbook_fp;
+    if (!ob) return null;
+    const bid = bestBidCents(ob.yes_dollars);
+    const noBid = bestBidCents(ob.no_dollars);
+    const ask = noBid == null ? null : 100 - noBid;
+    const mid = bid != null && ask != null ? (bid + ask) / 2 : (bid ?? ask);
+    return mid == null ? null : Math.max(0.01, Math.min(0.99, mid / 100));
+  } catch {
+    return null;
+  }
+}

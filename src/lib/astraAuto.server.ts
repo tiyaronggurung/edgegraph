@@ -7,6 +7,8 @@ import { computeTaScore } from "./ta/taEngine";
 import { detectTrendlines } from "./ta/trendlines";
 import type { Candle as TCandle } from "./ta/chartSignals";
 import { loadBtcSpotVolume, type SpotVolumeLeg } from "./btcSpotVolume.functions";
+import { EDGE_MIN_WINDOWS } from "./oddsEdge";
+import { loadOddsEdge } from "./oddsEdge.server";
 
 const r2 = (n: number | null | undefined) => (n == null || !Number.isFinite(n) ? null : Math.round(n * 100) / 100);
 const r4 = (n: number | null | undefined) => (n == null || !Number.isFinite(n) ? null : Math.round(n * 10000) / 10000);
@@ -52,7 +54,7 @@ async function askAstra(input: unknown, key: string): Promise<{ verdict: AstraVe
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         model: ASTRA_MODEL, store: false, reasoning: { effort: "low" }, max_output_tokens: 1800,
-        instructions: "You are a disciplined BTC short-window analyst. Decide whether BTC will close ABOVE the supplied strike at the end of this fixed window (UP) or at/below it (DOWN). Use only the supplied timestamped data: spot vs strike and time left, TA v2 confluence score, 1m and 5m trendline support/resistance, taker volume in vs out (a move against net volume is often a fake pump or fake drop), the recent candles, and the recent track record of your own calls. ourUpOdds and marketUpPrice are estimates, not truth. Commit to UP or DOWN whenever the evidence leans one way; answer WAIT only when it is genuinely balanced. No news, browsing, invented data, guaranteed profits or order advice. Keep reason and risk short, in English, naming the two or three inputs that decided it.",
+        instructions: "You are a disciplined BTC short-window analyst. Decide whether BTC will close ABOVE the supplied strike at the end of this fixed window (UP) or at/below it (DOWN). Use only the supplied timestamped data: spot vs strike and time left, TA v2 confluence score, 1m and 5m trendline support/resistance, taker volume in vs out (a move against net volume is often a fake pump or fake drop), the recent candles, and the recent track record of your own calls. ourUpOdds is this desk's OWN probability, recalculated live from the spot tape, time left, volatility and taker volume in vs out; it is built to move before the venue reprices. marketUpPrice is the venue's price (Kalshi for 15m, Polymarket for 5m). ourOddsVsVenue.gapNow is ours minus the venue: a wide gap can mean the venue has not caught up yet, or that our line is on a fake move. ourOddsVsVenue.record is the measured history over recent settled windows (who showed the winner first, median lead in seconds, squared miss where lower is better, fake-outs, who was right when the two disagreed): lean on ourUpOdds over the venue only as far as that record supports, and when record is null treat our speed advantage as unproven. Commit to UP or DOWN whenever the evidence leans one way; answer WAIT only when it is genuinely balanced. No news, browsing, invented data, guaranteed profits or order advice. Keep reason and risk short, in English, naming the two or three inputs that decided it.",
         input: JSON.stringify(input),
         text: { format: { type: "json_schema", name: "btc_analysis", strict: true, schema: { type: "object", properties: { bias: { type: "string", enum: ["UP", "DOWN", "WAIT"] }, reason: { type: "string" }, risk: { type: "string" } }, required: ["bias", "reason", "risk"], additionalProperties: false } } },
       }),
@@ -113,6 +115,9 @@ async function predict(sb: any, ws: AstraWindowSec, key: string, shared: { c1: T
     const { data: led } = await sb.from("btc_model_predictions").select("strike").eq("close_time", iso(start + 900_000))
       .order("created_at", { ascending: false }).limit(1).maybeSingle();
     strike = led?.strike != null ? Number(led.strike) : null;
+    const [{ tickerForWindowClose }, { fetchLiveYesMid }] = await Promise.all([import("./marketIntel/windowMapping"), import("./kalshiLiveQuote.server")]);
+    const ticker = tickerForWindowClose(start + 900_000);
+    marketUp = ticker ? await fetchLiveYesMid(ticker) : null;
   }
   if (!strike || !(strike > 0)) return { ws, skipped: "strike not ready" };
 
@@ -122,8 +127,9 @@ async function predict(sb: any, ws: AstraWindowSec, key: string, shared: { c1: T
     .select("id").maybeSingle();
   if (claimErr || !claim) return { ws, skipped: "already called" };
 
-  const [ourUp, { data: past }] = await Promise.all([
+  const [ourUp, edge, { data: past }] = await Promise.all([
     lastOdds(sb, ws === 300 ? "p5_windows" : "live_odds_windows", start, elapsed).catch(() => null),
+    loadOddsEdge(sb, ws).catch(() => null),
     sb.from("astra_predictions").select("bias,result").eq("window_sec", ws).not("result", "is", null).not("bias", "is", null)
       .order("window_start", { ascending: false }).limit(10),
   ]);
@@ -135,6 +141,10 @@ async function predict(sb: any, ws: AstraWindowSec, key: string, shared: { c1: T
     timeframe: ws === 300 ? "5m" : "15m", capturedAt: iso(nowMs), closesAt: iso(start + ws * 1000), secondsLeft: ws - elapsed,
     spot: r2(shared.spot), strike: r2(strike), deltaUsd: r2(shared.spot - strike),
     ourUpOdds: r4(ourUp), marketUpPrice: r4(marketUp),
+    ourOddsVsVenue: {
+      venue: ws === 300 ? "Polymarket" : "Kalshi", gapNow: ourUp != null && marketUp != null ? r4(ourUp - marketUp) : null,
+      record: edge && edge.windows >= EDGE_MIN_WINDOWS ? edge : null,
+    },
     taV2: ta ? { score: r2(ta.score), confidence: r2(ta.confidence), reasons: ta.reasons.slice(0, 10), rsi1m: r2(ta.rsi1m), rsi5m: r2(ta.rsi5m), macd5mHist: r2(ta.macd5mHist), macd5mHistDelta: r2(ta.macd5mHistDelta), vwapDistPct: r4(ta.vwapDistPct), trendAlignScore: r2(ta.trendAlignScore), bb5mPctB: r4(ta.bb5mPctB), atr1m: r2(ta.atr1m) } : null,
     trendlines1m: lines(shared.c1), trendlines5m: lines(shared.c5),
     volume: { thisWindow: leg(winLeg), last1m: leg(vol?.m1), last3m: leg(vol?.m3), last15m: leg(vol?.m15) },

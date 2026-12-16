@@ -9,6 +9,7 @@ import { loadBtcFlowLeanLive } from "@/lib/btcFlowLeanHistory.functions";
 import { loadBtcSpotVolume } from "@/lib/btcSpotVolume.functions";
 import { loadKalshiCurrentStrike } from "@/lib/kalshiCurrentStrike.functions";
 import { fetchKalshiSettlement } from "@/lib/kalshiSettle";
+import { fetchLiveYesMid } from "@/lib/kalshiLiveQuote.server";
 import { tickerForWindowClose } from "@/lib/marketIntel/windowMapping";
 
 const WIN_MS = 900_000;
@@ -61,16 +62,18 @@ export async function recordLiveOddsFromServer() {
 
   await settlePrevious(sb, windowStart).catch(() => undefined);
 
-  const [strikeRes, volRes, liveRes, tapeRes, existingRes] = await Promise.allSettled([
+  const expectedTicker = tickerForWindowClose(windowStart + WIN_MS);
+  const [strikeRes, volRes, liveRes, tapeRes, existingRes, marketRes] = await Promise.allSettled([
     loadKalshiCurrentStrike(),
     loadBtcSpotVolume(),
     loadBtcFlowLeanLive(),
     loadTape(sb, nowMs - TAPE_MS),
-    sb.from("live_odds_windows").select("points,strike").eq("window_start", iso).maybeSingle(),
+    sb.from("live_odds_windows").select("points,strike,market_points").eq("window_start", iso).maybeSingle(),
+    // Kalshi's own price for the same second, saved beside our line for comparison only (2s cap, never used in the odds).
+    expectedTicker ? fetchLiveYesMid(expectedTicker) : Promise.resolve(null),
   ]);
   const ks = strikeRes.status === "fulfilled" ? strikeRes.value : null;
   // Only plot once THIS window's strike is in (never carry the previous one).
-  const expectedTicker = tickerForWindowClose(windowStart + WIN_MS);
   if (!ks?.strike || (expectedTicker && ks.ticker !== expectedTicker)) {
     return { written: false, reason: "strike not ready", windowStart, sec };
   }
@@ -110,11 +113,15 @@ export async function recordLiveOddsFromServer() {
 
   // Never overwrite a point the open page already recorded for this second.
   if (!points.has(sec)) points.set(sec, Math.round(up * 1000));
+  const marketUp = marketRes.status === "fulfilled" ? marketRes.value : null;
+  const market = new Map<number, number>((existing?.market_points ?? []) as [number, number][]);
+  if (marketUp != null) market.set(sec, Math.round(marketUp * 1000));
   const { error } = await sb.from("live_odds_windows").upsert(
     {
       window_start: iso,
       strike: existing?.strike ?? strike,
       points: [...points.entries()].sort((a, b) => a[0] - b[0]),
+      ...(marketUp != null ? { market_points: [...market.entries()].sort((a, b) => a[0] - b[0]) } : {}),
       updated_at: new Date().toISOString(),
     },
     { onConflict: "window_start" },

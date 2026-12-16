@@ -1,0 +1,1 @@
+ALTER TABLE public.live_odds_windows ADD COLUMN IF NOT EXISTS market_points jsonb NOT NULL DEFAULT '[]'::jsonb;
