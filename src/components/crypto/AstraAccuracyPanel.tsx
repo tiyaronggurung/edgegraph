@@ -4,28 +4,35 @@ import { BrainCircuit } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { Switch } from "@/components/ui/switch";
 import { usePlan } from "@/hooks/usePlan";
-import { winRate, type AstraWindowSec } from "@/lib/astraAuto";
+import { astraYardstick, winRate, type AstraWindowSec } from "@/lib/astraAuto";
 import { EDGE_MIN_WINDOWS } from "@/lib/oddsEdge";
 import { getOddsEdge } from "@/lib/oddsEdge.functions";
 
 const pct = (n: number | null) => (n == null ? "—" : `${(n * 100).toFixed(1)}%`);
 const nyTime = (isoStr: string) => new Date(isoStr).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hour12: false });
+const shown = (b: string | null) => (b === "WAIT" ? "NEUTRAL" : b);
 const biasClass = (b: string | null) => b === "UP" ? "text-primary" : b === "DOWN" ? "text-destructive" : "text-muted-foreground";
 
 async function loadAstra(frames: AstraWindowSec[]) {
-  const [settings, stats, ...recent] = await Promise.all([
+  const [settings, stats, ...both] = await Promise.all([
     supabase.from("astra_settings").select("auto_enabled").eq("id", 1).maybeSingle(),
     supabase.from("astra_accuracy").select("*"),
     ...frames.map((ws) => supabase.from("astra_predictions")
       .select("id,window_start,bias,reason,risk,error,spot,strike,result,was_correct")
       .eq("window_sec", ws).order("window_start", { ascending: false }).limit(20)),
+    // Narrow read of every settled call, for the "Astra vs price side" yardstick.
+    ...frames.map((ws) => supabase.from("astra_predictions")
+      .select("bias,spot,strike,result")
+      .eq("window_sec", ws).not("result", "is", null).order("window_start", { ascending: false }).limit(1000)),
   ]);
-  const failed = [settings, stats, ...recent].find((r) => r.error);
+  const recent = both.slice(0, frames.length);
+  const all = both.slice(frames.length);
+  const failed = [settings, stats, ...both].find((r) => r.error);
   if (failed?.error) throw new Error(failed.error.message);
   return {
     auto: settings.data?.auto_enabled === true,
     stats: stats.data ?? [],
-    recent: frames.map((ws, i) => ({ ws, rows: recent[i]?.data ?? [] })),
+    recent: frames.map((ws, i) => ({ ws, rows: (recent[i]?.data ?? []) as any[], yard: astraYardstick((all[i]?.data ?? []) as any[]) })),
   };
 }
 
@@ -81,7 +88,7 @@ export function AstraAccuracyPanel({ windowSec }: { windowSec?: AstraWindowSec }
     </div>
     {q.isError && <p role="alert" className="p-4 text-destructive">Astra results could not be loaded.</p>}
     {toggle.isError && <p role="alert" className="px-4 pt-2 text-destructive">The switch could not be changed.</p>}
-    {d && d.recent.map(({ ws, rows }) => {
+    {d && d.recent.map(({ ws, rows, yard }) => {
       const s = d.stats.find((x) => x.window_sec === ws);
       const settled = s?.settled ?? 0, correct = s?.correct ?? 0;
       const dur = ws * 1000;
@@ -90,7 +97,7 @@ export function AstraAccuracyPanel({ windowSec }: { windowSec?: AstraWindowSec }
         <div className="px-4 pt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
           <strong>BTC {ws === 300 ? "5m" : "15m"}</strong>
           {current?.bias
-            ? <span>This window: <strong className={biasClass(current.bias)}>{current.bias}</strong> <span className="text-muted-foreground">· BTC ${Number(current.spot).toFixed(2)} vs strike ${Number(current.strike).toFixed(2)}</span></span>
+            ? <span>This window: <strong className={biasClass(current.bias)}>{shown(current.bias)}</strong> <span className="text-muted-foreground">· BTC ${Number(current.spot).toFixed(2)} vs strike ${Number(current.strike).toFixed(2)}</span></span>
             : <span className="text-muted-foreground">{current?.error ? `This window: no call (${current.error})` : d.auto ? "This window: waiting for Astra's call" : "Automatic calls are off"}</span>}
         </div>
         {current?.reason && <p className="px-4 pt-1 break-words">{current.reason}{current.risk && <span className="text-muted-foreground"> Risk: {current.risk}</span>}</p>}
@@ -98,14 +105,21 @@ export function AstraAccuracyPanel({ windowSec }: { windowSec?: AstraWindowSec }
           <Stat label="Win rate (all)" value={pct(winRate(correct, settled))} sub={`${correct} / ${settled} settled`} />
           <Stat label="Win rate (24h)" value={pct(winRate(s?.correct_24h ?? 0, s?.settled_24h ?? 0))} sub={`${s?.correct_24h ?? 0} / ${s?.settled_24h ?? 0}`} />
           <Stat label="Win rate (7d)" value={pct(winRate(s?.correct_7d ?? 0, s?.settled_7d ?? 0))} sub={`${s?.correct_7d ?? 0} / ${s?.settled_7d ?? 0}`} />
-          <Stat label="Calls" value={String(s?.total ?? 0)} sub={`${s?.waits ?? 0} WAIT (not scored)`} />
+          <Stat label="Calls" value={String(s?.total ?? 0)} sub={`${s?.waits ?? 0} NEUTRAL (not scored)`} />
         </div>
+        <p className="px-4 py-2 border-t border-border" data-testid={`astra-yardstick-${ws}`}>
+          <strong>Astra vs just betting the side the price is on:</strong>{" "}
+          {yard.astraCalls === 0 ? <span className="text-muted-foreground">no settled calls yet.</span> : <>
+            Astra {yard.astraRight} / {yard.astraCalls} ({pct(winRate(yard.astraRight, yard.astraCalls))}) · price side {yard.priceRight} / {yard.settled} ({pct(winRate(yard.priceRight, yard.settled))}).{" "}
+            <span className="text-muted-foreground">Astra picked the same side as the price in {yard.sameAsPrice} of {yard.astraCalls} calls. Neutral {yard.neutral}{yard.neutral > 0 && ` — the price side still won ${yard.neutralPriceHeld} of them`}. Astra is only worth paying for if it beats the price side.</span>
+          </>}
+        </p>
         {rows.length > 0 && <div className="overflow-x-auto border-t border-border">
           <table className="w-full text-left tabular-nums">
             <thead className="text-[10px] uppercase tracking-wider text-muted-foreground"><tr><th className="px-3 py-1">Window (NY)</th><th className="px-3 py-1">Astra</th><th className="px-3 py-1">Result</th><th className="px-3 py-1">Right?</th><th className="px-3 py-1">Why</th></tr></thead>
             <tbody>{rows.slice(0, 10).map((r) => <tr key={r.id} className="border-t border-border/50">
               <td className="px-3 py-1 whitespace-nowrap">{nyTime(r.window_start)}</td>
-              <td className={`px-3 py-1 font-semibold ${biasClass(r.bias)}`}>{r.bias ?? "—"}</td>
+              <td className={`px-3 py-1 font-semibold ${biasClass(r.bias)}`}>{shown(r.bias) ?? "—"}</td>
               <td className={`px-3 py-1 ${biasClass(r.result)}`}>{r.result ?? "open"}</td>
               <td className="px-3 py-1">{r.was_correct == null ? "—" : r.was_correct ? <span className="text-primary font-semibold">WIN</span> : <span className="text-destructive font-semibold">LOSS</span>}</td>
               <td className="px-3 py-1 max-w-[28rem] truncate text-muted-foreground" title={r.reason ?? r.error ?? ""}>{r.reason ?? r.error ?? ""}</td>
@@ -115,6 +129,6 @@ export function AstraAccuracyPanel({ windowSec }: { windowSec?: AstraWindowSec }
         <OddsEdgeBlock ws={ws} />
       </div>;
     })}
-    <p className="px-4 py-2 text-muted-foreground border-t border-border">Astra reads BTC 1m candles, TA v2, trendlines, volume in/out and our own odds with their measured record against the venue, then calls UP or DOWN once per window. Each call is billed to your OpenAI account. Opinion only — it does not change odds or place trades.</p>
+    <p className="px-4 py-2 text-muted-foreground border-t border-border">Astra reads BTC 1m candles, TA v2, trendlines, volume in/out and our own odds with their measured record against the venue, then judges once per window whether the current lead will hold: UP, DOWN, or NEUTRAL when the data does not back the move. Each call is billed to your OpenAI account. Opinion only — it does not change odds or place trades.</p>
   </section>;
 }

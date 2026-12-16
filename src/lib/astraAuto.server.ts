@@ -2,7 +2,7 @@
 // Reads the same candles, TA v2, trendlines and taker volume the Crypto page shows; writes only astra_* tables.
 // Advisory only: nothing here is read by odds, Model, Study or any order path.
 import { ASTRA_MODEL, astraVerdictSchema, type AstraVerdict } from "./astraBtc";
-import { astraDue, resultFromClose, scoreAstra, type AstraSide, type AstraWindowSec } from "./astraAuto";
+import { astraDue, leadFacts, resultFromClose, scoreAstra, type AstraSide, type AstraWindowSec } from "./astraAuto";
 import { computeTaScore } from "./ta/taEngine";
 import { detectTrendlines } from "./ta/trendlines";
 import type { Candle as TCandle } from "./ta/chartSignals";
@@ -54,16 +54,17 @@ async function askAstra(input: unknown, key: string): Promise<{ verdict: AstraVe
       headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
       body: JSON.stringify({
         model: ASTRA_MODEL, store: false, reasoning: { effort: "low" }, max_output_tokens: 1800,
-        instructions: "You are a disciplined BTC short-window analyst. Decide whether BTC will close ABOVE the supplied strike at the end of this fixed window (UP) or at/below it (DOWN). Use only the supplied timestamped data: spot vs strike and time left, TA v2 confluence score, 1m and 5m trendline support/resistance, taker volume in vs out (a move against net volume is often a fake pump or fake drop), the recent candles, and the recent track record of your own calls. ourUpOdds is this desk's OWN probability, recalculated live from the spot tape, time left, volatility and taker volume in vs out; it is built to move before the venue reprices. marketUpPrice is the venue's price (Kalshi for 15m, Polymarket for 5m). ourOddsVsVenue.gapNow is ours minus the venue: a wide gap can mean the venue has not caught up yet, or that our line is on a fake move. ourOddsVsVenue.record is the measured history over recent settled windows (who showed the winner first, median lead in seconds, squared miss where lower is better, fake-outs, who was right when the two disagreed): lean on ourUpOdds over the venue only as far as that record supports, and when record is null treat our speed advantage as unproven. Commit to UP or DOWN whenever the evidence leans one way; answer WAIT only when it is genuinely balanced. No news, browsing, invented data, guaranteed profits or order advice. Keep reason and risk short, in English, naming the two or three inputs that decided it.",
+        instructions: "You are a disciplined BTC short-window analyst. The question is NOT which side of the strike the price is on now; lead.priceSide already says that and it is free. The question is whether that lead will still be there at the close, or reverse. Answer UP (closes above strike), DOWN (closes at/below), or NEUTRAL. Do the core analysis in this order, and count how many of these INDEPENDENT readings back the price side and how many oppose it: (a) Trendlines: on 1m and 5m, does price have room to keep going (far from resistance for UP / from support for DOWN, slopes with the move), or is it pressing into the line that should stop it? (b) Volume in vs out: does net taker volume (thisWindow, last1m, last3m) back the move or oppose it? A move against net volume is often a fake pump or fake drop. When lead.volumeTooThinToTrust is true, use last3m instead of thisWindow; if that is also small, count volume as no reading (neither for nor against). (c) Momentum: is it building with the move or fading against it (MACD histogram delta, RSI extremes, wicks and closes of the last candles)? Then weigh the size of the lead: lead.leadSize is tiny, moderate or strong (lead.leadVsNormalMove is the gap divided by a normal BTC move in the time left). Important: taV2 score, ourUpOdds and marketUpPrice are all computed from the same BTC price, so they rise and fall with it; their agreement with the price side is NOT extra evidence. Decide like this: answer the price side when the lead is strong and at most one reading opposes it, or when the lead is moderate and at least one reading backs it with none opposing strongly. Answer NEUTRAL when two or more readings oppose the price side; when the lead is tiny and no reading clearly backs it; or when the readings genuinely split with a moderate lead. Answer the side OPPOSITE to the price only when the lead is tiny or moderate and volume, trendlines and momentum all point to a reversal. Expect NEUTRAL in roughly a quarter to a half of windows: always NEUTRAL is as useless as always repeating the price side. ourOddsVsVenue.record is the measured history of this desk's odds against the venue; when it is null treat any speed advantage as unproven. yourLast10 is your recent record. Use only the supplied data. No news, browsing, invented data, guaranteed profits or order advice. Keep reason and risk short, in English. The reason must start with the trendline, volume or momentum reading that decided it, never with the distance from the strike.",
         input: JSON.stringify(input),
-        text: { format: { type: "json_schema", name: "btc_analysis", strict: true, schema: { type: "object", properties: { bias: { type: "string", enum: ["UP", "DOWN", "WAIT"] }, reason: { type: "string" }, risk: { type: "string" } }, required: ["bias", "reason", "risk"], additionalProperties: false } } },
+        text: { format: { type: "json_schema", name: "btc_analysis", strict: true, schema: { type: "object", properties: { bias: { type: "string", enum: ["UP", "DOWN", "NEUTRAL"] }, reason: { type: "string" }, risk: { type: "string" } }, required: ["bias", "reason", "risk"], additionalProperties: false } } },
       }),
     });
     if (!response.ok) return { error: response.status === 401 ? "OpenAI rejected the saved key" : response.status === 429 ? "OpenAI quota or rate limit reached" : response.status === 404 ? "Astra is unavailable for this OpenAI account" : `OpenAI error ${response.status}` };
     const body = await response.json() as { output?: { content?: { type?: string; text?: string }[] }[] };
     const text = body.output?.flatMap((o) => o.content ?? []).filter((c) => c.type === "output_text").map((c) => c.text ?? "").join("") ?? "";
-    const v = JSON.parse(text) as AstraVerdict;
-    return { verdict: astraVerdictSchema.parse({ bias: v.bias, reason: String(v.reason ?? "").slice(0, 700), risk: String(v.risk ?? "").slice(0, 500) }) };
+    const v = JSON.parse(text) as { bias?: string; reason?: string; risk?: string };
+    // Saved as WAIT (the existing stored value); the screen shows it as NEUTRAL.
+    return { verdict: astraVerdictSchema.parse({ bias: v.bias === "NEUTRAL" ? "WAIT" : v.bias, reason: String(v.reason ?? "").slice(0, 700), risk: String(v.risk ?? "").slice(0, 500) }) };
   } catch { return { error: "Astra did not answer in time" }; }
 }
 
@@ -136,10 +137,16 @@ async function predict(sb: any, ws: AstraWindowSec, key: string, shared: { c1: T
   const ta = shared.c1.length >= 30 && shared.c5.length >= 30 ? computeTaScore(shared.c1, shared.c5) : null;
   const vol = shared.vol?.ok ? shared.vol : null;
   const winLeg = ws === 300 ? (vol?.w5Start === start ? vol.w5 : null) : (vol?.windowStart === start ? vol.window : null);
+  const m15 = vol?.m15;
+  const lead = leadFacts({
+    spot: shared.spot, strike, atr1m: ta?.atr1m ?? null, secondsLeft: ws - elapsed, elapsedSec: elapsed,
+    windowBtc: winLeg ? winLeg.buy + winLeg.sell : null, btcLast15m: m15 ? m15.buy + m15.sell : null,
+  });
   const compact = (cs: TCandle[], n: number) => cs.slice(-n).map((c) => [new Date(c.t).toISOString().slice(11, 16), r2(c.o), r2(c.h), r2(c.l), r2(c.c), r2(c.v)]);
   const inputs = {
     timeframe: ws === 300 ? "5m" : "15m", capturedAt: iso(nowMs), closesAt: iso(start + ws * 1000), secondsLeft: ws - elapsed,
     spot: r2(shared.spot), strike: r2(strike), deltaUsd: r2(shared.spot - strike),
+    lead: lead && { ...lead, leadUsd: r2(lead.leadUsd), normalMoveToCloseUsd: r2(lead.normalMoveToCloseUsd), leadVsNormalMove: r2(lead.leadVsNormalMove), windowVolumeBtc: r2(lead.windowVolumeBtc), usualVolumeByNowBtc: r2(lead.usualVolumeByNowBtc) },
     ourUpOdds: r4(ourUp), marketUpPrice: r4(marketUp),
     ourOddsVsVenue: {
       venue: ws === 300 ? "Polymarket" : "Kalshi", gapNow: ourUp != null && marketUp != null ? r4(ourUp - marketUp) : null,
@@ -149,7 +156,7 @@ async function predict(sb: any, ws: AstraWindowSec, key: string, shared: { c1: T
     trendlines1m: lines(shared.c1), trendlines5m: lines(shared.c5),
     volume: { thisWindow: leg(winLeg), last1m: leg(vol?.m1), last3m: leg(vol?.m3), last15m: leg(vol?.m15) },
     candles1m: compact(shared.c1, 20), candles5m: compact(shared.c5, 12),
-    yourLast10: ((past ?? []) as any[]).map((p) => `${p.bias}->${p.result}`),
+    yourLast10: ((past ?? []) as any[]).map((p) => `${p.bias === "WAIT" ? "NEUTRAL" : p.bias}->${p.result}`),
   };
   const out = await askAstra(inputs, key);
   const patch = "verdict" in out
