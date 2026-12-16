@@ -5937,6 +5937,46 @@ export type Database = {
         }
         Relationships: []
       }
+      p5_astra_coach: {
+        Row: {
+          created_at: string
+          error: string | null
+          id: number
+          ideas: NonNullable<Json>
+          model: string | null
+          rules: NonNullable<Json>
+          run_key: string
+          scores: Json | null
+          status: string
+          summary: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          created_at?: string
+          error?: string | null
+          id?: never
+          ideas?: NonNullable<Json>
+          model?: string | null
+          rules?: NonNullable<Json>
+          run_key: string
+          scores?: Json | null
+          status?: string
+          summary?: string | null
+        }
+        Update: {
+          created_at?: string
+          error?: string | null
+          id?: never
+          ideas?: NonNullable<Json>
+          model?: string | null
+          rules?: NonNullable<Json>
+          run_key?: string
+          scores?: Json | null
+          status?: string
+          summary?: string | null
+        }
+        Relationships: []
+      }
       p5_live_orders: {
         Row: {
           cost: number | null
@@ -6070,6 +6110,7 @@ export type Database = {
       }
       p5_settings: {
         Row: {
+          astra_coach: boolean
           id: number
           last_status: Json | null
           live_enabled: boolean
@@ -6080,6 +6121,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          astra_coach?: boolean
           id?: number
           last_status?: Json | null
           live_enabled?: boolean
@@ -6089,6 +6131,7 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          astra_coach?: boolean
           id?: number
           last_status?: Json | null
           live_enabled?: boolean
@@ -6132,6 +6175,7 @@ export type Database = {
       }
       p5_windows: {
         Row: {
+          blocked_by: string | null
           close_spot: number | null
           learned: boolean
           points: NonNullable<Json>
@@ -6148,6 +6192,7 @@ export type Database = {
         }
         ComputedFields: never
         Insert: {
+          blocked_by?: string | null
           close_spot?: number | null
           learned?: boolean
           points?: NonNullable<Json>
@@ -6163,6 +6208,7 @@ export type Database = {
           window_start: string
         }
         Update: {
+          blocked_by?: string | null
           close_spot?: number | null
           learned?: boolean
           points?: NonNullable<Json>
@@ -7905,6 +7951,7 @@ export type Database = {
         }
         Returns: number
       }
+      p5_set_astra_coach: { Args: { p_on: boolean }; Returns: undefined }
       p5_set_live: { Args: { p_on: boolean }; Returns: undefined }
       p5_set_live_stake: { Args: { p_stake: number }; Returns: undefined }
       p5_update_settings: {
