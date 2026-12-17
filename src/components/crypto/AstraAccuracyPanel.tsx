@@ -9,7 +9,7 @@ import { EDGE_MIN_WINDOWS } from "@/lib/oddsEdge";
 import { getOddsEdge } from "@/lib/oddsEdge.functions";
 
 const pct = (n: number | null) => (n == null ? "—" : `${(n * 100).toFixed(1)}%`);
-const nyTime = (isoStr: string) => new Date(isoStr).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit", hour12: false });
+const nyTime = (isoStr: string) => new Date(isoStr).toLocaleString("en-US", { timeZone: "America/New_York", year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
 const shown = (b: string | null) => (b === "WAIT" ? "NEUTRAL" : b);
 const biasClass = (b: string | null) => b === "UP" ? "text-primary" : b === "DOWN" ? "text-destructive" : "text-muted-foreground";
 
@@ -19,7 +19,7 @@ async function loadAstra(frames: AstraWindowSec[]) {
     supabase.from("astra_accuracy").select("*"),
     ...frames.map((ws) => supabase.from("astra_predictions")
       .select("id,window_start,bias,reason,risk,error,spot,strike,result,was_correct")
-      .eq("window_sec", ws).order("window_start", { ascending: false }).limit(20)),
+      .eq("window_sec", ws).order("window_start", { ascending: false }).limit(1000)),
     // Narrow read of every settled call, for the "Astra vs price side" yardstick.
     ...frames.map((ws) => supabase.from("astra_predictions")
       .select("bias,spot,strike,result")
@@ -114,10 +114,11 @@ export function AstraAccuracyPanel({ windowSec }: { windowSec?: AstraWindowSec }
             <span className="text-muted-foreground">Astra picked the same side as the price in {yard.sameAsPrice} of {yard.astraCalls} calls. Neutral {yard.neutral}{yard.neutral > 0 && ` — the price side still won ${yard.neutralPriceHeld} of them`}. Astra is only worth paying for if it beats the price side.</span>
           </>}
         </p>
-        {rows.length > 0 && <div className="overflow-x-auto border-t border-border">
+        <p className="px-4 py-2 border-t border-border text-muted-foreground">Latest {rows.length} calls · up to 1,000 per timeframe · newest first · times in New York</p>
+        {rows.length > 0 && <div role="region" aria-label={`Astra ${ws === 300 ? "5m" : "15m"} call history`} tabIndex={0} className="max-h-96 overflow-auto overscroll-contain border-t border-border focus-visible:outline-2 focus-visible:outline-ring" data-testid={`astra-history-${ws}`}>
           <table className="w-full text-left tabular-nums">
-            <thead className="text-[10px] uppercase tracking-wider text-muted-foreground"><tr><th className="px-3 py-1">Window (NY)</th><th className="px-3 py-1">Astra</th><th className="px-3 py-1">Result</th><th className="px-3 py-1">Right?</th><th className="px-3 py-1">Why</th></tr></thead>
-            <tbody>{rows.slice(0, 10).map((r) => <tr key={r.id} className="border-t border-border/50">
+            <thead className="sticky top-0 z-10 bg-card text-[10px] uppercase tracking-wider text-muted-foreground"><tr><th className="px-3 py-1">Window (NY)</th><th className="px-3 py-1">Astra</th><th className="px-3 py-1">Result</th><th className="px-3 py-1">Right?</th><th className="px-3 py-1">Why</th></tr></thead>
+            <tbody>{rows.map((r) => <tr key={r.id} className="border-t border-border/50">
               <td className="px-3 py-1 whitespace-nowrap">{nyTime(r.window_start)}</td>
               <td className={`px-3 py-1 font-semibold ${biasClass(r.bias)}`}>{shown(r.bias) ?? "—"}</td>
               <td className={`px-3 py-1 ${biasClass(r.result)}`}>{r.result ?? "open"}</td>
