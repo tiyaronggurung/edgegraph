@@ -89,8 +89,9 @@ export interface KalshiImpliedSpot {
 
 
 
-export const getKalshiImpliedSpot = createServerFn({ method: "GET" }).handler(
-  async (): Promise<KalshiImpliedSpot> => {
+/** Same read the Crypto chart header uses; exported so server code can reuse it without a second copy. */
+export async function loadKalshiImpliedSpot(): Promise<KalshiImpliedSpot> {
+  {
     const num = (v: unknown): number | null => {
       if (v == null) return null;
       const n = Number(v);
@@ -313,6 +314,10 @@ export const getKalshiImpliedSpot = createServerFn({ method: "GET" }).handler(
     } catch (e) {
       return { ...empty, error: (e as Error).message };
     }
-  },
+  }
+}
+
+export const getKalshiImpliedSpot = createServerFn({ method: "GET" }).handler(
+  async (): Promise<KalshiImpliedSpot> => loadKalshiImpliedSpot(),
 );
 
